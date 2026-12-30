@@ -1,0 +1,58 @@
+name: Build the Windows app
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    permissions:
+      contents: write   # to add the installer to a release
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install
+        run: python -m pip install -e ".[build,dev]"
+      - name: Test
+        run: python -m pytest -q
+      - name: Get ffmpeg and yt-dlp
+        run: python tools/fetch_bins.py
+      - name: Build the app
+        run: python -m PyInstaller --noconfirm OtherPOV.spec
+      - name: Check the finished exe
+        shell: pwsh
+        run: |
+          $env:OTHERPOV_HOME = "$env:RUNNER_TEMP\selftest"
+          $p = Start-Process dist\OtherPOV\OtherPOV.exe -ArgumentList "--self-test" -PassThru -Wait
+          Get-Content "$env:OTHERPOV_HOME\self-test.txt"
+          if ($p.ExitCode -ne 0) { exit 1 }
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          $version = (Select-String -Path otherpov\__init__.py -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DVersion=$version" installer.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OtherPOV-Setup
+          path: dist/OtherPOV-Setup.exe
+          if-no-files-found: error
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$env:TAG" dist/OtherPOV-Setup.exe --title "OtherPOV $env:TAG" --generate-notes
