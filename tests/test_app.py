@@ -409,7 +409,8 @@ def test_moving_to_a_new_server(make, box, tmp_path):
     assert got["moving"]["state"] == "done", got["moving"]
     assert got["settings"]["ready"] and got["settings"]["days"] == 30 and got["settings"]["not_searched"] == ["friend#1"]
     assert there.settings.secrets.get("henrik_key") == KEY
-    assert (there.settings.folder / "keys.json").stat().st_mode & 0o077 == 0
+    if os.name != "nt":         # Windows has no such thing, and the server never runs there
+        assert (there.settings.folder / "keys.json").stat().st_mode & 0o077 == 0
     assert there.engine.index.looked("ui-tester-0001", "m0") == {"v1"}
     assert len(c.get("api/clips", params={"key": "ui-tester-0001"}).json()["groups"]) == 6
     assert c.post("app/move", json={}).status_code == 409       # never over the top of one in use
