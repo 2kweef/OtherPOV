@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# An encrypted address for the OtherPOV server, by way of Tailscale.
+#
+#   otherpov-https           for your own devices, with Tailscale on each
+#   otherpov-https public    for anyone who has the link and the password
+#   otherpov-https only      also close the plain home address
+#   otherpov-https both      open the plain home address again
+#   otherpov-https off       take the encrypted address away
+set -euo pipefail
+PORT=8765
+ENV_FILE=/etc/otherpov.env
+
+fail() { printf '\n\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
+[ "$(id -u)" = 0 ] || fail "Run this as root."
+
+address() {
+  tailscale status --json | /usr/bin/python3 -c 'import json, sys; print("https://" + json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))'
+}
+listen_on() {
+  sed -i '/^OTHERPOV_HOST=/d' "$ENV_FILE"
+  echo "OTHERPOV_HOST=$1" >> "$ENV_FILE"
+  systemctl restart otherpov
+}
+connect() {
+  if ! command -v tailscale >/dev/null; then
+    echo "Installing Tailscale"
+    curl -fsSL https://tailscale.com/install.sh | sh >/dev/null
+  fi
+  # A container has no network device to give it, and serving needs none.
+  if [ ! -c /dev/net/tun ] && ! grep -qs userspace-networking /etc/default/tailscaled; then
+    touch /etc/default/tailscaled
+    sed -i '/^FLAGS=/d' /etc/default/tailscaled
+    echo 'FLAGS="--tun=userspace-networking"' >> /etc/default/tailscaled
+    systemctl restart tailscaled
+  fi
+  if ! tailscale status >/dev/null 2>&1; then
+    printf '\nOpen the link below and log in to Tailscale. This carries on by itself afterwards.\n'
+    tailscale up --hostname=otherpov
+  fi
+}
+
+case "${1:-private}" in
+  private)
+    connect
+    tailscale funnel reset >/dev/null 2>&1 || true
+    printf '\nIf it shows a link about turning on HTTPS, open it and accept.\n'
+    tailscale serve --bg "$PORT"
+    printf '\n\033[1mEncrypted address, for devices with Tailscale:\033[0m\n  %s\n\nThe first visit can take a minute.\n\n' "$(address)"
+    ;;
+  public)
+    password=$(sed -n 's/^OTHERPOV_PASSWORD=//p' "$ENV_FILE")
+    [ "${#password}" -ge 14 ] || fail "Your password is too short to put on the internet. Set one of 14 or more characters with otherpov-password first."
+    connect
+    tailscale serve reset >/dev/null 2>&1 || true
+    printf '\nIf it shows a link about turning on Funnel, open it and accept.\n'
+    tailscale funnel --bg "$PORT"
+    printf '\n\033[1mEncrypted address, open to anyone with the password:\033[0m\n  %s\n\nThe first visit can take a few minutes.\n\n' "$(address)"
+    ;;
+  only)
+    command -v tailscale >/dev/null && tailscale status >/dev/null 2>&1 || fail "Set up the encrypted address first, by running otherpov-https."
+    listen_on 127.0.0.1
+    printf '\nThe plain address is closed. Use %s everywhere, including the Windows app.\n\n' "$(address)"
+    ;;
+  both) listen_on 0.0.0.0; printf '\nThe plain home address is open again.\n\n' ;;
+  off)
+    if command -v tailscale >/dev/null; then
+      tailscale funnel reset >/dev/null 2>&1 || true
+      tailscale serve reset >/dev/null 2>&1 || true
+    fi
+    listen_on 0.0.0.0
+    printf '\nThe encrypted address is off, and the plain home address is open.\n\n'
+    ;;
+  *) sed -n '2,8s/^# \{0,1\}//p' "$0"; exit 1 ;;
+esac

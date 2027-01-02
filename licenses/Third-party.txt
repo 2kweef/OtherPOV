@@ -1,6 +1,9 @@
 OtherPOV is built on clipsvalorant by Omer Khawar (MIT, see clipsvalorant-MIT).
 Changes to it: clipsvalorant/vod.py runs its helper programs without a console
-window and at a lower priority. Its own web page is not used.
+window and at a lower priority, clipsvalorant/resolve.py accepts a stream whose
+score and round clock matched, or that the user confirmed, and keeps it, and clipsvalorant/web.py counts checked matches, and
+clipsvalorant/sweep.py looks back 60 days instead of 14.
+Its own web page is not used.
 
 Shipped alongside, as separate programs that OtherPOV runs:
   FFmpeg (LGPL), from https://github.com/BtbN/FFmpeg-Builds

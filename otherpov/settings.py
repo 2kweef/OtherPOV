@@ -16,6 +16,9 @@ from typing import Any
 
 SERVICE = "OtherPOV"
 SECRETS = ("henrik_key", "twitch_secret", "server_password")
+# These belong to the window in front of you. The rest belong to whatever does
+# the scanning, which may be a server.
+LOCAL = ("mode", "server_url", "keep_in_tray", "notify", "check_updates", "skip_version", "auto_update", "auto_tried")
 REGIONS = ("eu", "na", "ap", "kr", "latam", "br")
 QUEUES = ("competitive", "unrated", "premier", "any")
 
@@ -24,13 +27,22 @@ DEFAULTS: dict[str, Any] = {
     "accounts": [],             # [{"riot_id": "Name#TAG", "region": "eu"}]
     "twitch_id": "",
     "server_url": "",
-    "every_hours": 6,           # 0 turns timed scans off
+    "every_hours": 1,           # 0 turns timed scans off
     "queue": "competitive",
     "days": 14,
-    "pause_in_game": True,
+    "record": "often",          # keep scoreboards from live streams: often, always (half as often), off
+    "older": True,              # look through saved broadcasts for matches nobody was watching
+    "not_searched": [],         # accounts whose saved streams somebody stopped, in lower case
+    "search_first": "",         # the account last looked at in the app
+    "one_at_a_time": False,     # that search, one broadcast at once instead of four
     "light_cpu": True,
     "notify": True,
     "keep_in_tray": True,
+    "check_updates": True,
+    "skip_version": "",         # an update somebody said "Not now" to
+    "auto_update": False,       # install them unasked, once the window is closed
+    "auto_tried": "",           # the installer last run that way, so a bad one isn't run for ever
+    "update_server": False,     # read by server/otherpov-update, every hour
     "last_scan": {},            # riot id (lower case) -> unix seconds
 }
 
@@ -129,6 +141,8 @@ class Settings:
             stored = {}
         if isinstance(stored, dict):
             self._data.update({k: v for k, v in stored.items() if k in DEFAULTS})
+        if self._data["record"] not in ("often", "always", "off"):
+            self._data["record"] = "always"     # an older version had a fourth choice
 
     def __getitem__(self, key: str) -> Any:
         with self._lock:
@@ -185,18 +199,28 @@ class Settings:
             changes["server_url"] = clean_url(str(body["server_url"] or ""))
         if "every_hours" in body:
             hours = int(body["every_hours"])
-            if hours not in (0, 3, 6, 12, 24):
+            if hours not in (0, 1, 3, 6, 12, 24):
                 raise ValueError("Pick how often to scan from the list.")
             changes["every_hours"] = hours
         if "queue" in body:
             if body["queue"] not in QUEUES:
                 raise ValueError("Pick a queue from the list.")
             changes["queue"] = body["queue"]
+        if "record" in body:
+            if body["record"] not in ("often", "always", "off"):
+                raise ValueError("Pick when to save scoreboards from the list.")
+            changes["record"] = body["record"]
         if "days" in body:
-            changes["days"] = max(1, min(14, int(body["days"])))
-        for flag in ("pause_in_game", "light_cpu", "notify", "keep_in_tray"):
+            changes["days"] = max(1, min(30, int(body["days"])))
+        for flag in ("older", "one_at_a_time", "light_cpu", "notify", "keep_in_tray", "check_updates", "auto_update", "update_server"):
             if flag in body:
                 changes[flag] = bool(body[flag])
+        if "not_searched" in body:
+            changes["not_searched"] = sorted({str(x).lower()[:40] for x in list(body["not_searched"] or [])[:50]})
+        if "search_first" in body:
+            changes["search_first"] = str(body["search_first"] or "").lower()[:40]
+        if "skip_version" in body:
+            changes["skip_version"] = str(body["skip_version"] or "")[:20]
         for name in SECRETS:
             value = str(body.get(name) or "").strip()
             if value:  # an empty box means "keep the one I saved"

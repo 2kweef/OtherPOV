@@ -1,8 +1,8 @@
 [project]
 name = "otherpov"
-version = "0.1.0"
+version = "0.6.1"
 description = "Find your Valorant plays in other players' Twitch streams"
-requires-python = ">=3.11"
+requires-python = ">=3.11,<3.13"
 license = { file = "LICENSE" }
 dependencies = [
     "httpx>=0.28",

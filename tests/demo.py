@@ -46,7 +46,7 @@ def build(path: Path, me: str = "Tester", tag: str = "0001", matches: int = 6) -
             for i, p in enumerate(["me", *names]):
                 k, d = tally[p]
                 put("match_player", match_id=mid, puuid=p, name=me if p == "me" else p, tag=tag, team="Blue" if i < 5 else "Red", agent=agents[i],
-                    agent_id="", kills=k, deaths=d, assists=rng.randint(1, 9), score=k * 220 + 900, headshots=k * 2, bodyshots=k * 5, legshots=k, damage_dealt=k * 148 + 600, is_me=int(p == "me"))
+                    agent_id="", tier=["Diamond 1", "Ascendant 1", "Platinum 3", "Diamond 2", None, "Immortal 1", "Diamond 3", "Gold 2", "Radiant", "Unrated"][i], kills=k, deaths=d, assists=rng.randint(1, 9), score=k * 220 + 900, headshots=k * 2, bodyshots=k * 5, legshots=k, damage_dealt=k * 148 + 600, is_me=int(p == "me"))
             for j, (kind, label, n) in enumerate([("ace", "Ace", 5), ("clutch", "1v3 clutch", 3), ("triple", "3K", 3)][: 3 - m % 3]):
                 put("highlight", match_id=mid, round=2 + j * 5, kind=kind, label=label, kill_count=n, distinct_victims=n, time_in_match_ms=(2 + j * 5) * 90000 + 40000,
                     end_time_in_match_ms=(2 + j * 5) * 90000 + 60000, round_won=1)
@@ -54,7 +54,7 @@ def build(path: Path, me: str = "Tester", tag: str = "0001", matches: int = 6) -
             put("shared.twitch_channel", id=f"c{m}", login=who, display_name=who, first_seen=NOW, last_seen=NOW)
             put("shared.twitch_vod", id=vod, channel_id=f"c{m}", title="ranked", created_at=NOW, created_epoch=start - 3000, duration_s=14000 if m != 1 else 4300,
                 end_epoch=start + 11000, fetched_at=NOW)
-            put("encounter", match_id=mid, puuid=who, riot_id=f"{who}#1", channel_id=f"c{m}", channel_login=who, vod_id=vod, their_team="Red", same_team=int(m == 2),
+            put("encounter", match_id=mid, puuid=who, riot_id=f"{who}#{tag}" if m % 2 == 0 else "", channel_id=f"c{m}", channel_login=who, vod_id=vod, their_team="Red", same_team=int(m == 2),
                 verdict="likely" if m == 3 else "confirmed", found_at=NOW, checked_at=NOW, evidence="{}")
             put("match_vod_offset", match_id=mid, vod_id=vod, shift_s=109, method="measured", measured_at=NOW)
     assets = path.parent / "assets"

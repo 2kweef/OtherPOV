@@ -344,6 +344,12 @@ class Evidence:
     # other nine players was. That is not "we could not tell": it is a different
     # game of Valorant, and it is the only thing that caught NeonQuin.
     vod_other_match: bool = False
+    # OtherPOV: rounds in which the score and the round clock on the broadcast
+    # were both exactly this match's. Written by otherpov/povs.py, which finds
+    # streams without a name to go on.
+    rounds_matched: int = 0
+    # OtherPOV: the person whose match it is watched it and said so.
+    said_yes: bool = False
 
     @property
     def wrong_game(self) -> bool:
@@ -423,7 +429,7 @@ class Evidence:
         # late covers less of the match than the threshold wants and still
         # plainly *is* the match. Arithmetic about overlap is a guess about
         # what a broadcast contains; this is a measurement of it.
-        if self.vod_shows_this_match:
+        if self.said_yes or self.vod_shows_this_match or self.rounds_matched >= 4:
             return "confirmed"
         if not self.vod_usable:
             return "rejected"
@@ -453,6 +459,12 @@ class Evidence:
 
     def reasons(self) -> list[str]:
         out: list[str] = []
+        if self.rounds_matched:
+            out.append("found by the scoreboard, not by name: the score and round "
+                       f"clock on stream matched this match in {self.rounds_matched} rounds")
+            if self.vod_title:
+                out.append(f'the broadcast is titled "{self.vod_title}"')
+            return out
         if self.name_exact:
             out.append("Twitch name matches the Riot ID exactly")
         elif self.name_prefix:
@@ -1012,6 +1024,18 @@ def _confirmation_would_be_lost(
     case that is guaranteed to happen to every match eventually and says
     nothing at all: no broadcast of it survives to be looked at.
     """
+    if cand.verdict == "confirmed":
+        return False
+    # OtherPOV: a match proved by its score and round clock stays proved. This
+    # looks for names on screen, and not reading any says nothing against it.
+    row = conn.execute(
+        "SELECT evidence FROM encounter WHERE match_id = ? AND puuid = ? "
+        "AND channel_id = ? AND verdict = 'confirmed'",
+        (match_id, cand.player.puuid, cand.channel_id),
+    ).fetchone()
+    stored = evidence_from_row(row["evidence"]) if row else None
+    if stored is not None and (stored.said_yes or stored.rounds_matched >= 4):
+        return True
     if cand.verdict != "rejected" or cand.evidence.vod_overlap_s > 0:
         return False
     row = conn.execute(

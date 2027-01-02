@@ -14,6 +14,7 @@ from pathlib import Path
 
 import httpx
 
+from . import autostart
 from .app import ROOT, App, serve
 from .settings import MemoryStore, Settings, home
 
@@ -67,9 +68,11 @@ class Desktop:
         self.window = None
         self.tray = None
         self.quitting = False
+        self.hidden = False
 
     def show(self, *_: object) -> None:
         if self.window is not None:
+            self.hidden = False
             self.window.show()
             self.window.restore()
 
@@ -89,6 +92,7 @@ class Desktop:
             return None
         # Hidden from another thread: the window is still inside its own
         # close handler here and must finish refusing before it is touched.
+        self.hidden = True
         threading.Timer(0.05, self.window.hide).start()
         return False
 
@@ -112,9 +116,10 @@ class Desktop:
             # would be no way back to it. `closing` checks for exactly this.
             log.exception("no tray icon")
             self.tray = None
+        self.hidden = hidden and self.tray is not None
         self.window = webview.create_window(
             "OtherPOV", self.url, width=1420, height=900, min_size=(1040, 680),
-            background_color="#0c0d0f", hidden=hidden and self.tray is not None,
+            background_color="#0c0d0f", hidden=self.hidden,
         )
         self.window.events.closing += self.closing
         webview.start(
@@ -153,6 +158,12 @@ def main() -> None:
         else:
             desk = Desktop(app, url)
             app.on_show, app.notify = desk.show, desk.notify
+            app.updater.on_quit = desk.quit
+            app.out_of_sight = lambda: desk.hidden
+            app.watch_for_updates()
+            app.watch_server()
+            if autostart.enabled():
+                autostart.set_enabled(True)     # in case the app has moved
             if app.engine is not None:
                 app.engine.notify = desk.notify
             desk.run(args.hidden)
@@ -207,6 +218,17 @@ def self_test() -> int:
         found, _ = RapidOCR()(numpy.array(image))
         return bool(found) and "WON" in found[0][1].upper()
 
+    def scores() -> bool:
+        from PIL import Image, ImageDraw
+
+        from .scoreboard import ScoreReader
+
+        image = Image.new("RGB", (290, 48), "#555555")
+        for text, x in (("7", 0.288), ("12", 0.712), ("1:24", 0.5)):
+            ImageDraw.Draw(image).text((x * 290, 20), text, fill="white", font_size=16, anchor="mm")
+        hud = ScoreReader().read(image)
+        return hud is not None and (hud.left, hud.right) == (7, 12)
+
     def windows_parts() -> None:
         import keyring
         import pystray  # noqa: F401
@@ -222,6 +244,7 @@ def self_test() -> int:
     check("page", page)
     check("database", database)
     check("frame reader", reader)
+    check("score reader", scores)
     check("tray image", tray_image)
     check("windows parts", windows_parts)
     for tool in ("ffmpeg", "yt-dlp"):

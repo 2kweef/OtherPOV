@@ -40,7 +40,7 @@ from clipsvalorant.resolve import ResolveReport, resolve_recent
 log = logging.getLogger(__name__)
 
 # Twitch's longest documented retention. Past this, a match is beyond help.
-RETENTION_DAYS = 14
+RETENTION_DAYS = 60     # OtherPOV: was 14. Partners, Prime and Turbo keep theirs for 60.
 # How long a match stays worth re-checking, and how often, and how many times.
 RECHECK_DAYS = 4
 RECHECK_INTERVAL_H = 20

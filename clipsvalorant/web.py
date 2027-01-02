@@ -629,6 +629,7 @@ def clip_groups(
                 "channel": row["channel_login"],
                 "vod_id": row["vod_id"],
                 "verdict": row["verdict"],
+                "said": '"said_yes": true' in (row["evidence"] or ""),
                 "same_team": bool(row["same_team"]),
                 "source": row["verified_how"] or "",
                 "checked": _last_looked(row["checked_at"], row["found_at"]),
@@ -785,6 +786,7 @@ def _attach_timeline(
 def account_summary(conn: sqlite3.Connection) -> dict[str, Any]:
     row = conn.execute(
         "SELECT (SELECT COUNT(*) FROM match) AS matches,"
+        " (SELECT COUNT(*) FROM match WHERE last_resolved_at IS NOT NULL) AS checked,"
         " (SELECT COUNT(*) FROM highlight) AS highlights,"
         " (SELECT COUNT(*) FROM encounter) AS encounters,"
         " (SELECT COUNT(*) FROM encounter WHERE verdict = 'rejected') AS rejected,"

@@ -70,7 +70,8 @@ def twitch(client_id: str, secret: str) -> dict[str, Any]:
 
 def server(url: str, password: str) -> dict[str, Any]:
     try:
-        resp = httpx.get(f"{url}/api/state", timeout=TIMEOUT, auth=("otherpov", password))
+        resp = httpx.get(f"{url}/app/status", timeout=TIMEOUT, auth=("otherpov", password),
+                         headers={"X-OtherPOV": "app"})
     except httpx.HTTPError:
         return {"ok": False, "field": "server_url",
                 "message": "No answer from that address. Is the server on, and on this network?"}
@@ -79,8 +80,8 @@ def server(url: str, password: str) -> dict[str, Any]:
                 "message": "The server rejected this password."}
     try:
         data = resp.json()
-        accounts = data["accounts"]
+        ready = data["settings"]["ready"]
     except (ValueError, KeyError, TypeError):
         return {"ok": False, "field": "server_url",
-                "message": "Something answered, but it isn't an OtherPOV server."}
-    return {"ok": True, "accounts": len(accounts), "has_twitch": bool(data.get("has_twitch"))}
+                "message": "Something answered, but it isn't an OtherPOV server, or it needs updating."}
+    return {"ok": True, "ready": bool(ready), "version": str(data.get("version") or "")}

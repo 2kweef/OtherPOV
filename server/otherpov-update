@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Update the OtherPOV server to the latest release.
+#
+# With --auto, as a timer runs it every hour, it does so only if that's turned
+# on in Settings, there's a newer version, and that version wasn't tried before.
+# The app is then given up to half an hour to finish what it's doing.
+set -euo pipefail
+BASE="${OTHERPOV_BASE:-https://github.com/2kweef/OtherPOV/releases/latest/download}"
+APP=/opt/otherpov
+DATA=/var/lib/otherpov
+
+main() {
+  local tag have
+  [ "$(id -u)" = 0 ] || { echo "Run this as root." >&2; exit 1; }
+  if [ "${1:-}" = --auto ]; then
+    grep -Eq '"update_server": *true' "$DATA/settings.json" 2>/dev/null || { echo "Automatic updates are off."; exit 0; }
+    tag=$(curl -fsSLI --retry 3 -o /dev/null -w '%{url_effective}' "${BASE%/download}")
+    tag=${tag##*/}; tag=${tag#v}
+    [[ "$tag" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]] || { echo "The latest release has no version number."; exit 0; }
+    have=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' "$APP/app/otherpov/__init__.py")
+    if [ "$tag" = "$have" ] || [ "$(printf '%s\n' "$have" "$tag" | sort -V | tail -n1)" != "$tag" ]; then
+      echo "Version $have is the latest."; exit 0
+    fi
+    [ "$tag" != "$(cat "$APP/tried" 2>/dev/null || true)" ] || { echo "Version $tag was tried before. Run otherpov-update to try again."; exit 0; }
+    echo "Updating from $have to $tag"
+    export OTHERPOV_TAG="$tag"
+  fi
+  file=$(mktemp)
+  trap 'rm -f "$file"' EXIT
+  curl -fsSL "$BASE/install-server.sh" -o "$file"
+  OTHERPOV_BASE="$BASE" bash "$file"
+}
+main "$@"
+exit
