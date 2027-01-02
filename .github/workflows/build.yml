@@ -3,7 +3,9 @@ name: Build the Windows app
 on:
   push:
     branches: [main]
-    tags: ["v*"]
+  # Make a release with no files attached, and they're built and added to it.
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -17,6 +19,24 @@ jobs:
       contents: write   # to add the installer to a release
     steps:
       - uses: actions/checkout@v4
+      - name: See what the release needs
+        id: need
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          $version = (Select-String -Path otherpov\__init__.py -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
+          "version=$version" >> $env:GITHUB_OUTPUT
+          if ($env:TAG) {
+            if ($env:TAG.TrimStart("v") -ne $version) {
+              Write-Output "::error::The release is $($env:TAG) but the code here is $version. Upload the new code first."
+              exit 1
+            }
+            $have = @(gh release view "$env:TAG" --json assets --jq '.assets[].name')
+            $want = "OtherPOV-Setup.exe", "OtherPOV-Server.tar.gz", "install-server.sh" | Where-Object { $have -notcontains $_ }
+            "missing=$($want -join ' ')" >> $env:GITHUB_OUTPUT
+          }
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -24,6 +44,17 @@ jobs:
           cache-dependency-path: pyproject.toml
       - name: Install
         run: python -m pip install -e ".[build,dev]"
+      # The launcher that comes with PyInstaller is the same file in every app
+      # made with it, malware included, so virus scanners distrust it. One
+      # compiled here is this app's own. If that fails, the usual one is used.
+      - name: Compile the launcher
+        continue-on-error: true
+        shell: pwsh
+        env:
+          PYINSTALLER_COMPILE_BOOTLOADER: "1"
+        run: |
+          $v = python -c "import PyInstaller; print(PyInstaller.__version__)"
+          python -m pip install --force-reinstall --no-deps --no-cache-dir --no-binary pyinstaller "pyinstaller==$v"
       - name: Test
         run: python -m pytest -q
       - name: Get ffmpeg and yt-dlp
@@ -41,18 +72,31 @@ jobs:
         shell: pwsh
         run: |
           choco install innosetup --no-progress -y
-          $version = (Select-String -Path otherpov\__init__.py -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
+          $version = "${{ steps.need.outputs.version }}"
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DVersion=$version" installer.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python server\pack.py
           if ($LASTEXITCODE -ne 0) { exit 1 }
       - uses: actions/upload-artifact@v4
         with:
-          name: OtherPOV-Setup
-          path: dist/OtherPOV-Setup.exe
+          name: OtherPOV
+          path: |
+            dist/OtherPOV-Setup.exe
+            dist/OtherPOV-Server.tar.gz
+            dist/install-server.sh
           if-no-files-found: error
-      - name: Publish the release
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Add the files to the release
+        if: github.event_name == 'release' && steps.need.outputs.missing != ''
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-        run: gh release create "$env:TAG" dist/OtherPOV-Setup.exe --title "OtherPOV $env:TAG" --generate-notes
+          TAG: ${{ github.event.release.tag_name }}
+          MISSING: ${{ steps.need.outputs.missing }}
+        run: |
+          # The installer last: once it's there, apps start offering the update.
+          foreach ($name in "install-server.sh", "OtherPOV-Server.tar.gz", "OtherPOV-Setup.exe") {
+            if ($env:MISSING.Split(" ") -contains $name) {
+              gh release upload "$env:TAG" "dist/$name"
+              if ($LASTEXITCODE -ne 0) { exit 1 }
+            }
+          }
